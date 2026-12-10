@@ -7,6 +7,16 @@ All notable changes to this project will be documented in this file.
  - Left-truncation and stratification for `Regression` (`entry_col`, `strata`)
  - Time-varying stress / step-stress models for accelerated life testing
 
+## [0.1.38] - 2026-12-11
+### Added
+ - One-sided confidence bounds (`bounds_type='1su'` / `'1sl'`) are now shaded between the bound and the median line, matching the two-sided band fill. Applies to `Analysis.plot()`, `Analysis.plot_mrr()`, the Normal / LogNormal / Exponential plots, `PlotAll.mult_*()` and `PlotAll.compare()`.
+
+### Fixed
+ - `Analysis.plot_mrr()` raised a `ValueError` for `bounds='bbb'` with `bounds_type='1sl'`.
+
+### Improved
+ - Condensed `Regression` documentation.
+
 ## [0.1.37] - 2026-09-09
 ### Added
  - **New class `Regression` — lifetime (survival) regression with covariates**, for uncensored and right-censored data. Promised several years ago, finally implemented in a smart way. Everything is derived and implemented from scratch (log-likelihood, analytic score and observed information, Newton-Raphson with an L-BFGS-B fallback); no new dependencies.
