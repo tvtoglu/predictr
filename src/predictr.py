@@ -412,6 +412,37 @@ def _set_log_minor_ticks(ax):
         ax.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
 
 
+def _median_quantile(obj, p, dist='weibull'):
+    """
+    Times of obj's drawn median fit line at unreliabilities p. For Weibull
+    the bias-corrected parameters of obj.bcm are used when available (the
+    solid line drawn by plot()), otherwise the uncorrected beta/eta.
+    """
+    p = np.asarray(p, dtype=float)
+    if dist == 'normal':
+        return obj.mu + obj.sigma * norm.ppf(p)
+    if dist == 'lognormal':
+        return np.exp(obj.mu + obj.sigma * norm.ppf(p))
+    if dist == 'exponential':
+        return obj.theta * -np.log1p(-p)
+    bcm = getattr(obj, 'bcm', None)
+    sfx = '_' + bcm if bcm and getattr(obj, 'beta_' + bcm, None) is not None else ''
+    return getattr(obj, 'eta' + sfx) * (-np.log1p(-p)) ** (1 / getattr(obj, 'beta' + sfx))
+
+
+def _shade_one_sided(ax, obj, y, median, color=PREDICTR_FIT_COLOR):
+    """
+    Shades the region between a one-sided bound ('1su'/'1sl') and the median
+    fit line, both evaluated on the same y-grid - the one-sided counterpart
+    of the 2s lower-to-upper band fill.
+    """
+    bound = {'1su': obj.bounds_upper,
+             '1sl': obj.bounds_lower}.get(obj.bounds_type)
+    if bound is not None:
+        ax.fill_betweenx(y, bound, median, alpha=0.1, color=color,
+                         label='_nolegend_')
+
+
 class Analysis:
     """
     Analysis provides parameter estimations, confidence bounds
@@ -2130,10 +2161,10 @@ class Analysis:
                                fontsize=self.legend_fontsize, title=self.title)
             elif self.bounds_type == '1sl':
                 if self.bounds == 'bbb':
-                    yerr_upper = (weibull_prob_paper(self.bounds_lower)
-                                  -  weibull_prob_paper(med_ranks))
+                    yerr_lower = (weibull_prob_paper(med_ranks)
+                                  - weibull_prob_paper(self.bounds_lower))
                     plt.errorbar(x = self.df, y=weibull_prob_paper(med_ranks),
-                                 yerr=[len(self.df) * [0],yerr_upper], fmt='none',
+                                 yerr=[yerr_lower, len(self.df) * [0]], fmt='none',
                                  ecolor= PREDICTR_FIT_COLOR, capsize=5, markeredgewidth=2, alpha=0.5)
                     plt.legend(['n = {} (f: {} | s: {})\n'.format(len(self.df) + susp_num,
                                                                       len(self.df), susp_num)
@@ -2196,6 +2227,19 @@ class Analysis:
                         + 'pval={:.2e}'.format(self.pvalue)],
                         loc='lower left', bbox_to_anchor=(0.65, 0.0),
                         fontsize=self.legend_fontsize, title=self.title)
+
+        # Shade between the one-sided bound and the median line (drawn after
+        # the legend so the positional legend labels are unaffected)
+        if self.bounds is not None and self.bounds_type in ('1su', '1sl'):
+            if self.bounds == 'bbb':
+                bound = (self.bounds_upper if self.bounds_type == '1su'
+                         else self.bounds_lower)
+                ax.fill_between(self.df, weibull_prob_paper(bound),
+                                weibull_prob_paper(med_ranks), alpha=0.1,
+                                color=PREDICTR_FIT_COLOR, label='_nolegend_')
+            else:
+                _shade_one_sided(ax, self, weibull_prob_paper(self.unrel),
+                                 inverse_weibull(self.unrel, self.beta, self.eta))
 
         # Plot discrete median ranks
         if self.plot_ranks:
@@ -3854,6 +3898,13 @@ class Analysis:
                                 + r'$\widehat\eta={:.3f}$ '.format(self.eta)],
                                loc='lower left', bbox_to_anchor=(0.65, 0.0),
                                fontsize=self.legend_fontsize, title=leg_title)
+
+        # Shade between the one-sided bound and the (bias-corrected, if
+        # applied) median line; after the legend so its labels are unaffected
+        if self.bounds is not None and self.bounds_type in ('1su', '1sl'):
+            _shade_one_sided(ax, self, weibull_prob_paper(self.unrel),
+                             _median_quantile(self, self.unrel))
+
         if self.plot_ranks:
             # Plot median ranks
             if self.ds is None:
@@ -3989,6 +4040,8 @@ class Analysis:
                 plt.plot(self.bounds_lower, z_p, color=PREDICTR_FIT_COLOR,
                          linestyle='-', linewidth=1)
                 bt_legend = '1sl'
+            _shade_one_sided(plt.gca(), self, z_p,
+                             _median_quantile(self, self.unrel, 'normal'))
             legend_labels = (leg_text, '\n{}:\n{} @{}%'.format(
                 bounds_legend, bt_legend, self.cl * 100))
 
@@ -4110,6 +4163,8 @@ class Analysis:
                 plt.semilogx(self.bounds_lower, z_p, color=PREDICTR_FIT_COLOR,
                              linestyle='-', linewidth=1)
                 bt_legend = '1sl'
+            _shade_one_sided(plt.gca(), self, z_p,
+                             _median_quantile(self, self.unrel, 'lognormal'))
             legend_labels = (leg_text, '\n{}:\n{} @{}%'.format(
                 bounds_legend, bt_legend, self.cl * 100))
 
@@ -4249,6 +4304,8 @@ class Analysis:
                 plt.semilogx(self.bounds_lower, y_p, color=PREDICTR_FIT_COLOR,
                              linestyle='-', linewidth=1)
                 bt_legend = '1sl'
+            _shade_one_sided(plt.gca(), self, y_p,
+                             _median_quantile(self, self.unrel, 'exponential'))
             # Exponential is the only dist with two distinct bounds
             # methods (see fisher_bounds()'s docstring), so the legend
             # names whichever one was actually used instead of always
@@ -4939,7 +4996,10 @@ class PlotAll:
                                  label=f'{key}')
                     plt.semilogx(getattr(val, 'bounds_lower'), weibull_prob_paper(self.unrel),
                                  color=col, linestyle=ls, linewidth=1, label='_nolegend_')
-            
+            if (getattr(val, 'bounds_type') in ('1su', '1sl')
+                    and getattr(val, 'bounds') != 'bbb'):
+                _shade_one_sided(ax, val, weibull_prob_paper(self.unrel),
+                                 _median_quantile(val, self.unrel), color=col)
 
             # Plot discrete median ranks
             if plot_ranks:
@@ -5122,6 +5182,10 @@ class PlotAll:
                 z_p = norm.ppf(self.unrel)
                 plt.plot(getattr(val, 'bounds_lower'), z_p, color=col,
                          linestyle=ls, linewidth=1, label='_nolegend_')
+            if bounds_type in ('1su', '1sl'):
+                _shade_one_sided(plt.gca(), val, norm.ppf(self.unrel),
+                                 _median_quantile(val, self.unrel, 'normal'),
+                                 color=col)
 
             if plot_ranks:
                 if getattr(val, 'ds') is None:
@@ -5259,6 +5323,10 @@ class PlotAll:
                 z_p = norm.ppf(self.unrel)
                 plt.semilogx(getattr(val, 'bounds_lower'), z_p, color=col,
                              linestyle=ls, linewidth=1, label='_nolegend_')
+            if bounds_type in ('1su', '1sl'):
+                _shade_one_sided(plt.gca(), val, norm.ppf(self.unrel),
+                                 _median_quantile(val, self.unrel, 'lognormal'),
+                                 color=col)
 
             if plot_ranks:
                 if getattr(val, 'ds') is None:
@@ -5396,6 +5464,10 @@ class PlotAll:
                 y_p = weibull_prob_paper(self.unrel)
                 plt.semilogx(getattr(val, 'bounds_lower'), y_p, color=col,
                              linestyle=ls, linewidth=1, label='_nolegend_')
+            if bounds_type in ('1su', '1sl'):
+                _shade_one_sided(plt.gca(), val, weibull_prob_paper(self.unrel),
+                                 _median_quantile(val, self.unrel, 'exponential'),
+                                 color=col)
 
             if plot_ranks:
                 if getattr(val, 'ds') is None:
@@ -5659,6 +5731,9 @@ class PlotAll:
                 if obj.bounds_lower is not None and obj.bounds_upper is not None:
                     ax.fill_betweenx(z_p, obj.bounds_lower, obj.bounds_upper,
                                       alpha=0.1, color=PREDICTR_FIT_COLOR, label='_nolegend_')
+                else:
+                    _shade_one_sided(ax, obj, z_p,
+                                     _median_quantile(obj, obj.unrel, dist))
 
             if plot_ranks:
                 ranks = np.array(obj.median_rank() if obj.ds is None
