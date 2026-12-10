@@ -574,72 +574,91 @@ PlotAll().compare(df=failures, criteria='aic', plot_pdf=True)
 
 ## Regression
 
-`Regression` fits lifetime (survival) **regression** models with covariates, for uncensored and right-censored data:
+Lifetime regression with covariates for uncensored and right-censored data. Data input, `cl`/`bounds`/`bounds_type` and plot kwargs follow the `Analysis` conventions.
 
-- **`model='weibull_aft'`** (default) — a parametric Weibull *accelerated failure time* model. In log-location-scale form `ln T = xᵀθ + σ·W` with `W` standard smallest-extreme-value distributed. The equivalent Weibull shape is `beta = 1 / sigma`; `exp(θⱼ)` is the *time ratio* (acceleration factor) for a one-unit increase in covariate *j*.
-- **`model='cox_ph'`** — a semiparametric *proportional hazards* model `h(t | x) = h₀(t)·exp(xᵀβ)` with an unspecified baseline hazard (no intercept). `β` is estimated from the partial likelihood; `exp(βⱼ)` is the *hazard ratio*. Tied event times use the Efron (default) or Breslow approximation. The cumulative baseline hazard is the Breslow estimator, taken at the mean covariate vector, so `baseline_surv` is the survival curve of an "average" unit.
+| Model | Form | Effect measure |
+|---|---|---|
+| `'weibull_aft'` (default) | `ln T = xᵀθ + σ·W`, `W` ~ smallest extreme value; shape `beta = 1/σ` | `exp(θⱼ)`: time ratio (acceleration factor) |
+| `'cox_ph'` | `h(t \| x) = h₀(t)·exp(xᵀβ)`, partial likelihood, Efron/Breslow ties | `exp(βⱼ)`: hazard ratio |
 
-Both are derived and implemented from scratch (log-likelihood, score, observed information; Newton-Raphson with a quasi-Newton fallback). predictr conventions carry over from `Analysis`: the `df`/`ds` data split, `cl`/`bounds`/`bounds_type`, and the shared plot kwargs.
+For Cox, the baseline is the Breslow estimator at the mean covariate vector (`baseline_surv` = survival of an "average" unit).
 
 ### Default arguments and values
 
 | Parameter        | default        | type                       | description                                                                                     |
 |------------------|----------------|----------------------------|-------------------------------------------------------------------------------------------------|
-| df, ds           | None           | list of floats             | Failures / right-censored observations (predictr style). Use with x_df/x_ds.                    |
-| x_df, x_ds       | None           | DataFrame \| dict \| 2D array | Covariate rows aligned row-for-row with df / ds (same columns in both).                       |
-| data             | None           | DataFrame                  | One row per unit. Alternative to df/ds; needs duration_col and event_col.                       |
+| df, ds           | None           | list of floats             | Failures / right-censored observations. Use with x_df/x_ds.                                     |
+| x_df, x_ds       | None           | DataFrame \| dict \| 2D array | Covariate rows aligned with df / ds (same columns in both).                                  |
+| data             | None           | DataFrame                  | One row per unit. Alternative to df/ds; requires duration_col and event_col.                    |
 | duration_col     | None           | str                        | Column in `data` with the observed time.                                                       |
 | event_col        | None           | str                        | Column in `data` with the event indicator (1 = failure, 0 = censored).                         |
-| covariate_cols   | None           | list of str                | Covariate columns in `data` (default: all columns except duration/event).                      |
-| feature_names    | None           | list of str                | Names for bare-array covariates.                                                               |
-| stress_model     | None           | dict or str                | `{raw_column: law}` to fit a named life-stress (aging) law: `'arrhenius'` (temp → `1/(k_B T)`, coef = `Ea` [eV]), `'eyring'` (temp), `'inverse_power'` (positive stress → `ln S`, `n = −coef`), `'coffin_manson'` (cycling range), `'exponential'` (stress as-is). Peck (temp–humidity) = `'arrhenius'` on T + `'inverse_power'` on RH. A bare law name (`stress_model='arrhenius'`) is shorthand when there is exactly one covariate column. |
-| stress_units     | None           | dict                       | `{raw_column: 'C' \| 'K'}` for the temperature laws. Default `'C'`.                             |
+| covariate_cols   | None           | list of str                | Covariate columns in `data` (default: all except duration/event).                              |
+| feature_names    | None           | list of str                | Names for array covariates.                                                                    |
+| stress_model     | None           | dict or str                | `{raw_column: law}` for a life-stress law, see [Accelerated life testing](#accelerated-life-testing-named-aging-laws). A bare law name is allowed with a single covariate. |
+| stress_units     | None           | dict                       | `{raw_column: 'C' \| 'K'}` for temperature laws. Default `'C'`.                                 |
 | model            | 'weibull_aft'  | str                        | `'weibull_aft'` or `'cox_ph'`.                                                                  |
-| ties             | 'efron'        | str                        | Cox tie-handling: `'efron'` or `'breslow'`.                                                     |
+| ties             | 'efron'        | str                        | Cox tie handling: `'efron'` or `'breslow'`.                                                     |
 | fit_intercept    | True           | bool                       | AFT only.                                                                                      |
-| standardize      | True           | bool                       | Center/scale covariates internally; results reported on the original scale.                     |
-| cl               | 0.9            | float                      | Confidence level for the bounds.                                                               |
-| bounds           | None           | str                        | `None` no confidence bounds (the default, matching `Analysis`); `'fb'` Wald bounds (observed information), `'lrb'` profile-likelihood bounds, `'npbb'` non-parametric bootstrap (resample units), `'pbb'` parametric bootstrap (simulate the response from the fitted model). Bootstrap bounds are always two-sided percentiles (`bounds_type` is ignored) and drive both the coefficient table and the survival band. |
-| bounds_type      | '2s'           | str                        | `'2s'`, `'1sl'` or `'1su'`. Ignored by `'npbb'`/`'pbb'`.                                        |
+| standardize      | True           | bool                       | Center/scale covariates internally; results on the original scale.                              |
+| cl               | 0.9            | float                      | Confidence level.                                                                              |
+| bounds           | None           | str                        | `None`, `'fb'` (Wald), `'lrb'` (profile likelihood), `'npbb'` (non-parametric bootstrap), `'pbb'` (parametric bootstrap). Applies to the coefficient table and survival bands. |
+| bounds_type      | '2s'           | str                        | `'2s'`, `'1sl'` or `'1su'`. Bootstrap bounds are always two-sided.                              |
 | max_iter, tol    | 100, 1e-8      | int, float                 | Newton-Raphson controls.                                                                       |
-| n_boot           | 1000           | int                        | Number of resamples for `bounds='npbb'`/`'pbb'`.                                                |
-| strata, entry_col| None           | –                          | Reserved for stratification / left-truncation (not supported yet).                             |
-| show, save, plot_style, unit, x_label, y_label, xy_fontsize, tick_fontsize, legend_fontsize, plot_title, plot_title_fontsize, fig_size, show_legend | | | as in `Analysis` (`fig_size` defaults to landscape `(9, 6)`). |
+| n_boot           | 1000           | int                        | Resamples for `'npbb'`/`'pbb'`.                                                                 |
+| strata, entry_col| None           | –                          | Reserved (not supported yet).                                                                  |
+| show, save, plot_style, unit, x_label, y_label, xy_fontsize, tick_fontsize, legend_fontsize, plot_title, plot_title_fontsize, fig_size, show_legend | | | As in `Analysis`; `fig_size` defaults to `(9, 6)`. |
 | kwarg: path      |                | string                     | Figure path/format when save=True.                                                             |
 
 ### Methods
 
-- **`fit()`** — estimate the model, fill the result attributes, return `self`.
-- **`summary(decimals=4, print_report=True)`** — print the full report (model, sample sizes, log-likelihood, AIC, likelihood-ratio test vs. the null model, concordance, plus `sigma`/shape for AFT) **and** return the coefficient table as a `pandas.DataFrame` (`coef`, `exp(coef)`, `se(coef)`, `z`, `p`, and the `cl`-level bounds on both scales).
-- **`predict_median(X)` / `predict_quantile(X, q, ci=False, cl=None, bounds=None)`** — AFT: predicted lifetime quantiles for covariate rows `X`. With `ci=True` also returns `(lower, upper)` confidence limits (delta method for `bounds='fb'`, profile likelihood for `bounds='lrb'`, resample percentiles for `bounds='npbb'`/`'pbb'`).
-- **`predict_time_ratio(X)`** / **`predict_hazard_ratio(X)`** — multiplicative effect on lifetime (AFT) / hazard (Cox), relative to a unit at the mean covariates.
-- **`predict_survival(X, times=None, ci=False, cl=None, bounds=None, simultaneous=False)`** — `S(t | x)`. With `ci=False` a DataFrame indexed by time; with `ci=True` a dict `{'surv', 'lower', 'upper', 'lower_sim', 'upper_sim', 'in_data_range', 'method', 'cl'}`. The band is the delta method (`'fb'`) or profile likelihood (AFT `'lrb'`) on the complementary-log-log scale, or pointwise resample percentiles (`'npbb'`/`'pbb'`); `simultaneous=True` adds a simultaneous band valid over the whole observed time range — the Monte-Carlo supremum of the estimated Gaussian process of `eta(t)`, with monotone-tightened edges (`'fb'`/`'lrb'` only).
-- **`plot(show=None)`** — forest plot of the coefficients with their confidence bounds.
+**Fitting and prediction**
 
-  Every `Regression` plot method (`plot`, `plot_survival`, `plot_gof`, `plot_stress_life`, `plot_km`, `plot_na`) takes `show=` and **defaults to `show=True`**: the figure is drawn and the method returns `None`, so in Jupyter it appears exactly once with no trailing `;` or `plt.show()`. Pass `show=False` to suppress the draw and get the `Figure` back for further composition.
-- **`plot_survival(profiles, times=None, labels=None, ci=False, cl=None, bounds=None, simultaneous=False, target_bq=None, km_overlay=False)`** — predicted survival curves for one or more covariate profiles. `ci=True` draws the confidence band (solid + filled up to the last observed time, dashed + hatched past it, with a dotted vertical line at the last observed time carrying a small vertical `t_max` label); the legend carries the bounds method predictr-style (`Fisher bounds @ 90%` / `Likelihood-ratio bounds @ 90%` / `Non-parametric bootstrap bounds @ 90%` / `Parametric bootstrap bounds @ 90%`). `simultaneous=True` overlays the wider simultaneous band (dotted). `target_bq=p` (e.g. `0.1` for B10) draws the horizontal line `S = 1 − p` and adds the B(100p) life to the legend as `B10: lower / median / upper` (just the median when `ci=False`). `km_overlay=True` adds the pooled Kaplan–Meier estimate as a grey step line.
-- **`residuals(kind=None)`** — per-unit residuals; `kind=None` returns a DataFrame with `cox_snell` (`H(t_i | x_i)`; with the event flag it is a censored Exp(1) sample under a correct model), `martingale` (`d_i − r_i`, plot against a covariate to check its functional form) and `deviance` (symmetrised, ≈ N(0,1); large `|·|` flags poorly-fit units). Both models.
-- **`goodness_of_fit(decimals=4, print_report=True)`** (alias **`gof`**) — a `pandas.Series` and a printed report grouped into **discrimination** / **relative fit** / **absolute fit**, each metric tagged `[ good ]` / `[ marg ]` / `[ POOR ]` and closed by a one-line `overall:` verdict (`GOOD FIT` / `MARGINAL FIT` / `POOR FIT`). Numeric keys: `concordance`, `loglik`, `aic`, the LR test, `cox_snell_slope` (slope through the origin of the Nelson–Aalen cumulative hazard of the Cox–Snell residuals on themselves over their lower 90 % — ≈ 1 for a good absolute fit; `|slope − 1| ≤ 0.10` good, `> 0.25` poor), `cox_snell_max_dev` (`≤ 0.15` good, `> 0.35` poor) and, for Cox, `ph_pvalue` (global proportional-hazards test). String keys: `discrimination` (`weak`/`modest`/`good`/`strong` from the concordance), `absolute_fit`, `proportional_hazards` (Cox) and `verdict`.
-- **`plot_gof()`** — two panels: the Cox–Snell residuals vs. their Nelson–Aalen cumulative hazard (should track the 45° line) and martingale residuals vs. the linear predictor with a running-mean smoother (should stay flat on 0). The overall verdict is the figure suptitle (green / amber / red).
-- **`check_ph(transform='km', decimals=4, print_report=True)`** — Cox only. Tests the proportional-hazards assumption per covariate by correlating the scaled Schoenfeld residuals with a function of time (`transform`: `'km'`, `'rank'`, `'log'` or `'identity'`). Returns a DataFrame (`test_stat` χ²₁, `p`, `rho_time`) with a `GLOBAL` row (χ² with p df); a small `p` means that covariate's effect changes over time.
-- **`kaplan_meier(by=None, cl=None)` / `nelson_aalen(by=None, cl=None)`** — the non-parametric, covariate-free descriptions of the data: Kaplan–Meier survival `S(t)` (product limit) and Nelson–Aalen cumulative hazard `H(t)`. No `fit()` needed — this is the model-free reference the fitted curves are compared against. `by=` splits into groups by a raw covariate column name (e.g. `'material'`) or a length-`n` array of labels. Returns a DataFrame `[group,] time, n_risk, n_event, n_censor` plus `surv, surv_se, surv_lower, surv_upper` (KM: Greenwood SE, band on `ln(-ln S)`) or `cumhaz, cumhaz_se, cumhaz_lower, cumhaz_upper` (NA: `Var(H) = Σ d/n²`, band on `ln H`); `cl` defaults to `self.cl`. Same estimator engine as `Analysis.kaplan_meier()` / `Analysis.nelson_aalen()`.
-- **`plot_km(by=None, ci=True, cl=None)` / `plot_na(by=None, ci=True, cl=None)`** — step plot of the Kaplan–Meier / Nelson–Aalen estimate (one line per `by=` group), pointwise band when `ci=True`, censoring shown as vertical ticks. A single curve is drawn in predictr's single-result blue; grouped curves use the categorical palette (with linestyle cycling past 6) as `plot_survival` and `PlotAll`, except that palette slots 2 and 3 are swapped so a two-group split reads teal vs. purple rather than teal vs. a blue close to the single-curve colour.
-- **`power_analysis(n=None, n_sim=500, alpha=None, coef=None, sigma=None, seed=0, print_report=True)`** — Monte-Carlo power for each covariate. The fitted model (or the `coef`/`sigma` overrides) is the ground truth; `n_sim` data sets of size `n` are simulated by resampling the covariate rows (and, if the data are censored, the censoring times), each is refitted, and a drop-one likelihood-ratio test is run per covariate. Returns a `pandas.Series` of rejection rates at level `alpha` (default `1 − cl`), indexed by covariate name with an extra `'(model)'` entry for the overall LR test.
-- **`sample_size(target_power=0.8, term=None, n_grid=None, n_sim=300, alpha=None, seed=0, print_report=True)`** — smallest `n` on a search grid at which `power_analysis` reaches `target_power` (for the weakest covariate, or the named `term`). Returns that `n`, or `None` if the grid tops out below the target.
+| Method | Returns |
+|---|---|
+| `fit()` | `self` |
+| `summary(decimals=4, print_report=True)` | Printed report + coefficient DataFrame (`coef`, `exp(coef)`, `se(coef)`, `z`, `p`, bounds) |
+| `predict_median(X)`, `predict_quantile(X, q, ci=False, cl=None, bounds=None)` | AFT lifetime quantiles; `(q, lower, upper)` with `ci=True` |
+| `predict_time_ratio(X)` / `predict_hazard_ratio(X)` | Effect on lifetime (AFT) / hazard (Cox) vs. a mean-covariate unit |
+| `predict_survival(X, times=None, ci=False, cl=None, bounds=None, simultaneous=False)` | DataFrame `S(t \| x)`; with `ci=True` a dict `surv`, `lower`, `upper`, `lower_sim`, `upper_sim`, `in_data_range`, `method`, `cl` |
 
-**With a `stress_model` (Weibull AFT):**
+**Plots** (all take `show=`; default `show=True` draws and returns `None`, `show=False` returns the `Figure`)
 
-- **`acceleration_factor(from_, to_, cl=None)`** — lifetime ratio `life(to_) / life(from_)` for two operating points given as raw-unit dicts (e.g. `{'temp': 55, 'volt': 3.3}`); `> 1` means `to_` lasts longer. Returns `(factor, lower, upper)` (delta method on the log ratio).
-- **`plot_stress_life(q=0.5)`** — the life–stress diagnostic: each tested stress level's marginal `B(100q)` life (log y) against its stress linear predictor, with the fitted AFT line. Collinear points support the aging law.
-- **`check_shape(decimals=4, print_report=True)`** — fits a separate Weibull per tested stress level and returns a table of shape estimates (with a `pooled` row); flags whether the shapes are consistent (the SAFT model assumes one common shape).
-- All `predict_*` and `plot_survival` accept the operating point in **raw stress units** (dict / DataFrame) and apply the same transform.
+| Method | Shows |
+|---|---|
+| `plot()` | Coefficient forest plot |
+| `plot_survival(profiles, times=None, labels=None, ci=False, cl=None, bounds=None, simultaneous=False, target_bq=None, km_overlay=False)` | Survival curves per profile; optional band, simultaneous band, B(100p) marker, KM overlay |
+| `plot_gof()` | Cox–Snell vs. 45° line; martingale residuals vs. linear predictor |
+| `plot_km(by=None, ci=True, cl=None)` / `plot_na(...)` | Kaplan–Meier / Nelson–Aalen step curves, optionally grouped |
+
+**Diagnostics**
+
+| Method | Returns |
+|---|---|
+| `residuals(kind=None)` | DataFrame `cox_snell`, `martingale`, `deviance` |
+| `goodness_of_fit(decimals=4, print_report=True)` (alias `gof`) | Series with discrimination, relative and absolute fit metrics, each tagged good / marginal / poor, plus `verdict` |
+| `check_ph(transform='km', ...)` | Cox only: scaled Schoenfeld test per covariate + `GLOBAL` row |
+| `kaplan_meier(by=None, cl=None)` / `nelson_aalen(...)` | Life table; no `fit()` required. `by=` = column name or length-`n` label array |
+| `power_analysis(n=None, n_sim=500, alpha=None, coef=None, sigma=None, seed=0)` | Monte-Carlo power per covariate + `'(model)'` |
+| `sample_size(target_power=0.8, term=None, n_grid=None, n_sim=300, ...)` | Smallest `n` reaching `target_power`, or `None` |
+
+**Stress models** (AFT with `stress_model`)
+
+| Method | Returns |
+|---|---|
+| `acceleration_factor(from_, to_, cl=None)` | `(factor, lower, upper)`, `life(to_) / life(from_)` |
+| `plot_stress_life(q=0.5)` | Marginal B(100q) life per stress level vs. the fitted line |
+| `check_shape(decimals=4, print_report=True)` | Weibull shape per stress level + `pooled` row |
+
+All `predict_*` methods and `plot_survival` accept operating points in raw stress units.
 
 ### Result attributes
 
-`coef`, `se_coef`, `z_values`, `p_values`, `ci_lower`, `ci_upper`, `cov`, `params_`, `summary_`, `loglik`, `loglik_null`, `aic`, `lr_stat`, `lr_pvalue`, `concordance`, `n`, `n_events`, `feature_names`.
-AFT also: `intercept`, `sigma`, `se_sigma`, `beta` (Weibull shape).
-Cox also: `hazard_ratio`, `hazard_ratio_ci`, `baseline_cumhaz` (`(times, H0)`), `baseline_surv` (`(times, S0)`).
-With `stress_model` (AFT): `stress_params` — DataFrame `stress | law | parameter | value | se | ci_lower | ci_upper` (e.g. `Ea_eV`, `n`), honouring `bounds=`.
+| Scope | Attributes |
+|---|---|
+| Both | `coef`, `se_coef`, `z_values`, `p_values`, `ci_lower`, `ci_upper`, `cov`, `params_`, `summary_`, `loglik`, `loglik_null`, `aic`, `lr_stat`, `lr_pvalue`, `concordance`, `n`, `n_events`, `feature_names` |
+| AFT | `intercept`, `sigma`, `se_sigma`, `beta` |
+| Cox | `hazard_ratio`, `hazard_ratio_ci`, `baseline_cumhaz`, `baseline_surv` |
+| `stress_model` | `stress_params` (`stress`, `law`, `parameter`, `value`, `se`, `ci_lower`, `ci_upper`) |
 
 ### Examples
 
@@ -727,10 +746,7 @@ tq, lo, hi = aft.predict_quantile(profiles, q=0.1, ci=True)
 ```
 ![Predicted survival with confidence band, B10 marker and KM overlay](https://raw.githubusercontent.com/tvtoglu/predictr/main/docs/images/Regression_survival_band.png){: width="640" }
 
-`bounds=` chosen at construction drives the band: `'fb'` = delta method,
-`'lrb'` = profile likelihood (AFT), `'npbb'`/`'pbb'` = resample percentiles.
-Past the last observed time the band switches to dashed + hatched and a
-vertical `t_max` marker flags the start of extrapolation.
+Band method: `'fb'` delta method, `'lrb'` profile likelihood (AFT), `'npbb'`/`'pbb'` resample percentiles. Beyond the last observed time (`t_max`) the band is dashed and hatched.
 
 #### Bootstrap bounds
 
@@ -745,10 +761,7 @@ band = aft.predict_survival(profiles, ci=True)           # pointwise resample ba
 aft.plot_survival(profiles, ci=True, target_bq=0.1)
 ```
 
-`'npbb'` resamples whole units with replacement; `'pbb'` keeps the covariates
-and simulates the response from the fitted model (censoring times are drawn
-from the observed censored units). Both feed the coefficient table **and** the
-survival band; there is no simultaneous variant.
+`'npbb'` resamples units; `'pbb'` simulates responses from the fitted model. No simultaneous band.
 
 #### Goodness of fit
 
@@ -768,19 +781,14 @@ r.plot_survival(profiles, km_overlay=True)   # + pooled Kaplan–Meier reference
 ```
 ![Goodness-of-fit panels with overall verdict](https://raw.githubusercontent.com/tvtoglu/predictr/main/docs/images/Regression_goodness_of_fit.png){: width="640" }
 
-`goodness_of_fit()` covers **discrimination** (concordance), **relative fit**
-(AIC, LR test) and **absolute fit** (`cox_snell_slope` ≈ 1, `cox_snell_max_dev`
-small), tags each metric `good` / `marginal` / `poor` against fixed thresholds,
-and prints a single `overall:` line — `GOOD FIT`, `MARGINAL FIT` or `POOR FIT` —
-so the read is immediate; the same string is in `s['verdict']`. `check_ph()` is
-Cox-only and flags covariates whose effect drifts over time (its global p-value
-also feeds the verdict). For a parametric AFT, `plot_gof()` plus
-`km_overlay=True` show whether the Weibull shape actually matches the data.
+| Metric | Good | Poor |
+|---|---|---|
+| `cox_snell_slope` | `\|slope − 1\| ≤ 0.10` | `> 0.25` |
+| `cox_snell_max_dev` | `≤ 0.15` | `> 0.35` |
 
 #### Kaplan–Meier / Nelson–Aalen (pooled and stratified)
 
-Non-parametric, no `fit()` required — the model-free picture of the data.
-`by=` splits the curve by a covariate column, which `Analysis` cannot do.
+No `fit()` required. `by=` stratifies by a covariate.
 
 ```python
 r = Regression(data=data, duration_col='time', event_col='event',
@@ -800,9 +808,6 @@ km = r.kaplan_meier(by=hot)            # 'group' column: 'temp>=90' / 'temp<90'
 ```
 ![Stratified Kaplan–Meier by covariate level](https://raw.githubusercontent.com/tvtoglu/predictr/main/docs/images/Regression_km_stratified.png){: width="560" }
 
-Parallel `ln(-ln S)` curves per stratum support the Cox PH assumption;
-straight, equally steep strata on Weibull paper support a common AFT shape.
-
 #### Power and required sample size
 
 ```python
@@ -816,10 +821,15 @@ aft.sample_size(target_power=0.8)                 # smallest n reaching 80 % pow
 
 #### Accelerated life testing — named aging laws
 
-Parametric AFT extrapolation past the tested range is only trustworthy when the
-stress carries a **known life–stress law**. `stress_model` names the law per raw
-column; predictr applies the physical transform, reports the physical parameter,
-and lets every prediction be made at raw-unit operating points.
+| Law | Transform | Physical parameter |
+|---|---|---|
+| `'arrhenius'` | `1/(k_B T)` | `Ea` [eV] |
+| `'eyring'` | temperature | – |
+| `'inverse_power'` | `ln S` | `n = −coef` |
+| `'coffin_manson'` | `ln(range)` | `fatigue_exponent` |
+| `'exponential'` | `S` | – |
+
+Peck (temperature–humidity) = `'arrhenius'` on T + `'inverse_power'` on RH.
 
 ```python
 import numpy as np, pandas as pd
@@ -846,7 +856,7 @@ m.plot_stress_life()    # life vs stress linear predictor + fitted line
 ```
 ![Life–stress relationship: marginal Bx life per level vs. the fitted AFT line](https://raw.githubusercontent.com/tvtoglu/predictr/main/docs/images/Regression_stress_life.png){: width="520" }
 
-Single stress — the bare law name is a shorthand, temperature straight in Kelvin:
+Single stress, temperature in Kelvin:
 
 ```python
 # df: hours, failed, temp_K  (one covariate)
@@ -861,12 +871,4 @@ m.predict_quantile(field, q=0.1)                    # B10 per field temperature
 m.acceleration_factor(from_={'temp_K': 400.}, to_={'temp_K': 300.})
 ```
 
-Other laws work the same way — e.g. thermal-cycling fatigue with
-`stress_model={'strain_range': 'coffin_manson'}` (term `ln(range)`,
-physical parameter `fatigue_exponent`), the time axis then in cycles.
-
-Manual transform (`df['inv_T'] = 1/(df.temp_C + 273.15)`, `covariate_cols=['inv_T', …]`)
-still works and is equivalent; `stress_model` just adds the physical relabelling,
-raw-unit predictions, and the two diagnostics. With `model='cox_ph'` the
-transformed columns still fit and `predict_hazard_ratio` accepts raw units, but
-`stress_params`/`acceleration_factor`/`plot_stress_life`/`check_shape` are AFT-only.
+`stress_params`, `acceleration_factor`, `plot_stress_life` and `check_shape` are AFT-only.
