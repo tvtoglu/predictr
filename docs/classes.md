@@ -119,6 +119,34 @@ Analysis supports nearly all state of the art confidence bounds methods. The tab
 - mle() and mrr() support only specific confidence bounds methods. For instance, you can't use Beta-Binomial Bounds with mle(). This will also raise an error. Use the table above to check, whether a combination of parameter estimation and confidence bounds method is supported.
 - '2s': two-sided confidence bounds, '1su': upper confidence bounds, '1sl': lower confidence bounds. If Beta-Binomial Bounds are used, the lower bound represents the lower percentile bound at a specific time ((pctl) is added in the plot legend). If Fisher Bounds are used, the lower bound represents the lower time bound at a specific percentile.
 
+#### Accessing the bootstrap / Monte Carlo draws
+After a bootstrap or Monte Carlo bounds method has run, the underlying draws are available as attributes (otherwise they are `None`):
+
+| attribute                  | set by                          | content |
+|----------------------------|---------------------------------|---------|
+| `beta_bs`, `eta_bs`        | `bounds='pbb'`, `bounds='npbb'` | per-resample Weibull fits, 1-D arrays of length `bs_size` |
+| `beta_mcp`, `eta_mcp`      | `bounds='mcpb'`                 | pivotal fits to standard Weibull samples (beta = eta = 1), **not** draws of the fitted beta/eta |
+| `theta_lower`, `theta_upper` | `dist='exponential'`, `bounds='chi2'` | exact chi-square bounds on theta; for '1su'/'1sl' only the relevant side is set |
+
+```python
+import numpy as np
+from predictr import Analysis
+
+failures = [3, 3, 3, 3, 3, 3, 4, 4, 9]
+suspensions = [5, 6, 6, 6, 7, 7]
+x = Analysis(df=failures, ds=suspensions, bounds='pbb', bs_size=5000, cl=0.9)
+x.mle()
+
+# Pivot-based 90 % two-sided bounds on beta and eta: the spread of the
+# draws around their own fit is transferred to the observed fit
+q_b = np.quantile(x.beta_bs / x.beta, [0.05, 0.95])
+beta_bounds = (x.beta / q_b[1], x.beta / q_b[0])
+q_e = np.quantile(x.beta_bs * np.log(x.eta_bs / x.eta), [0.05, 0.95])
+eta_bounds = (x.eta * np.exp(-q_e[1] / x.beta), x.eta * np.exp(-q_e[0] / x.beta))
+```
+
+Using the plain percentiles of `beta_bs` instead (`np.quantile(x.beta_bs, [0.05, 0.95])`) inherits the small-sample bias of the estimator and covers noticeably less than the nominal level for small samples.
+
 ### Distributions
 Since version 0.1.34, dist='normal', dist='lognormal' and dist='exponential' are supported alongside the default dist='weibull'. bcm is not supported for these three (bias-correction stays Weibull-only). Confidence bounds are more limited too:
 

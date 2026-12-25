@@ -913,6 +913,18 @@ class Analysis:
         self.k_a_bound, self.se_beta,self.se_eta = None, None, None
         self.se_mu, self.se_sigma = None, None
         self.se_theta = None
+        # Raw draws behind the bootstrap / Monte Carlo bounds, exposed so
+        # callers can derive parameter (not only time) confidence bounds:
+        # beta_bs/eta_bs: per-resample Weibull fits of pb_bounds() or
+        #   npbb_bounds() (1-D float arrays of length bs_size).
+        # beta_mcp/eta_mcp: mcp_bounds()' pivotal fits drawn from the
+        #   standard Weibull (beta = eta = 1) - pivots, not parameter draws.
+        # theta_lower/theta_upper: exact chi-square bounds on the
+        #   Exponential's theta (bounds='chi2'); only the relevant side is
+        #   set for '1su'/'1sl'.
+        self.beta_bs, self.eta_bs = None, None
+        self.beta_mcp, self.eta_mcp = None, None
+        self.theta_lower, self.theta_upper = None, None
         self.tmin_plot, self.tmax_plot, self.xplot = None, None, None
         self.unrel = np.array([0.001, 0.002, 0.003, 0.005, 0.007, 0.01,
                                0.02, 0.03, 0.05, 0.07, 0.1, 0.2, 0.3, 0.4,
@@ -1692,6 +1704,9 @@ class Analysis:
         else:
             raise ValueError(f'pb_bounds() does not support {method_call}')
 
+        # Expose the per-resample fits (length bs_size)
+        self.beta_bs, self.eta_bs = beta_bs, eta_bs
+
         # Percentile life for every bootstrap fit and every unreliability
         # level in self.unrel, then sort each unreliability column
         neg_log = -np.log(1 - self.unrel)
@@ -1762,6 +1777,9 @@ class Analysis:
                     beta_bs[idx], eta_bs[idx] = fit(redrawn)
                     invalid = ~(np.isfinite(beta_bs) & np.isfinite(eta_bs))
 
+            # Expose the per-resample fits (length bs_size, all finite)
+            self.beta_bs, self.eta_bs = beta_bs, eta_bs
+
             life_matrix = eta_bs[:, None] * (neg_log[None, :] ** (1.0 / beta_bs[:, None]))
             life_matrix.sort(axis=0)
         else:
@@ -1771,6 +1789,9 @@ class Analysis:
             # per-resample loop.
             dat = cen_index(self.df, self.ds)
             rows = []
+            # Per-resample fits, appended together with each row so that
+            # failed resamples are skipped consistently
+            beta_rows, eta_rows = [], []
             j = 0
             with np.errstate(divide='ignore', invalid='ignore'):
                 while j < self.bs_size:
@@ -1796,10 +1817,14 @@ class Analysis:
                             y.mle()
                         rows.append(np.array(y.eta) *
                                     ((-np.log(1 - self.unrel)) ** (1 / np.array(y.beta))))
+                        beta_rows.append(y.beta)
+                        eta_rows.append(y.eta)
                         j += 1
                     except Exception:
                         pass
             life_matrix = np.sort(np.array(rows), axis=0)
+            self.beta_bs = np.array(beta_rows, dtype=float)
+            self.eta_bs = np.array(eta_rows, dtype=float)
 
         # Compute iloc position of lower and upper coonfidence bounds
         # -1 necessary, since python indexing starts at 0
@@ -1830,6 +1855,11 @@ class Analysis:
         samples.sort(axis=1)
         beta_k, eta_k = self._vectorized_weibull_mrr(samples)
 
+        # Expose the raw pivotal fits (length bs_size). These are MRR fits
+        # to standard Weibull (beta = eta = 1) samples, i.e. pivots, NOT
+        # draws of this data set's beta/eta.
+        self.beta_mcp, self.eta_mcp = beta_k, eta_k
+
         z_p = ((np.log(eta_k)[:, None] - np.log(np.log(1 / (1 - self.unrel)))[None, :])
                * beta_k[:, None])
         z_p.sort(axis=0)
@@ -1850,7 +1880,8 @@ class Analysis:
             self.bounds_upper = list(np.exp(np.log(self.eta) - bounds_lower_z_p / self.beta))
             self.bounds_lower = list(np.exp(np.log(self.eta) - bounds_upper_z_p / self.beta))
         elif self.bounds_type == '1su':
-            lower_perc_position = ceil(self.bs_size * ((1 - self.cl) / 2)) - 1
+            # One-sided: the whole (1 - cl) tail sits on one side
+            lower_perc_position = ceil(self.bs_size * (1 - self.cl)) - 1
 
             # Get lower and upper z_p per percentile and compute time intervals
             bounds_lower_z_p = z_p[lower_perc_position]
@@ -1859,7 +1890,8 @@ class Analysis:
             # ATTENTION: upper_z_p results in lower_t_p bounds
             self.bounds_upper = list(np.exp(np.log(self.eta) - bounds_lower_z_p / self.beta))
         elif self.bounds_type == '1sl':
-            upper_perc_position = floor(self.bs_size * (1 - ((1 - self.cl) / 2))) - 1
+            # One-sided: the whole (1 - cl) tail sits on one side
+            upper_perc_position = floor(self.bs_size * self.cl) - 1
 
             # Get lower and upper z_p per percentile and compute time intervals
             bounds_upper_z_p = z_p[upper_perc_position]
@@ -2611,6 +2643,13 @@ class Analysis:
             theta_upper = 2 * total_time / chi2.ppf(1 - self.cl, df_chi2)
         elif self.bounds_type == '1sl':
             theta_lower = 2 * total_time / chi2.ppf(self.cl, df_chi2)
+
+        # Expose the exact bounds on theta itself; for '1su'/'1sl' only the
+        # relevant side is set, the other stays None
+        if self.bounds_type in ('2s', '1sl'):
+            self.theta_lower = theta_lower
+        if self.bounds_type in ('2s', '1su'):
+            self.theta_upper = theta_upper
 
         t_p_per_unit_theta = -np.log(1 - np.array(self.unrel))
 

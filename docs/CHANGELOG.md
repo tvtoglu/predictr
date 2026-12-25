@@ -7,6 +7,16 @@ All notable changes to this project will be documented in this file.
  - Left-truncation and stratification for `Regression` (`entry_col`, `strata`)
  - Time-varying stress / step-stress models for accelerated life testing
 
+## [0.1.39] - 2026-12-25
+### Added
+ - `Analysis` now exposes the raw draws behind its bootstrap / Monte Carlo bounds, so confidence bounds on the parameters themselves (not only on B-lives) can be derived. All attributes are `None` until the corresponding bounds method has run:
+   - `beta_bs`, `eta_bs`: per-resample Weibull fits of `bounds='pbb'` and `bounds='npbb'` (1-D arrays of length `bs_size`; with and without suspensions).
+   - `beta_mcp`, `eta_mcp`: the pivotal fits of `bounds='mcpb'`, drawn from the standard Weibull (beta = eta = 1). These are pivots, not draws of the data set's beta/eta.
+   - `theta_lower`, `theta_upper`: exact chi-square bounds on the Exponential's `theta` (`dist='exponential'`, `bounds='chi2'`); for `'1su'`/`'1sl'` only the relevant side is set.
+
+### Fixed
+ - `bounds='mcpb'` with one-sided bounds (`bounds_type='1su'`/`'1sl'`) used the two-sided percentile position `(1 - cl) / 2`, so e.g. a 90 % one-sided bound was in fact a 95 % bound (too wide). One-sided bounds now put the whole `1 - cl` tail on one side, as `'pbb'`/`'npbb'` already did. Two-sided bounds are unchanged.
+
 ## [0.1.38] - 2026-12-11
 ### Added
  - One-sided confidence bounds (`bounds_type='1su'` / `'1sl'`) are now shaded between the bound and the median line, matching the two-sided band fill. Applies to `Analysis.plot()`, `Analysis.plot_mrr()`, the Normal / LogNormal / Exponential plots, `PlotAll.mult_*()` and `PlotAll.compare()`.
