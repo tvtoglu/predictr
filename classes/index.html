@@ -19,7 +19,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -49,7 +49,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
   
@@ -58,7 +58,7 @@
   
   
 
-<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-CVKQLNG7QD"),document.addEventListener("DOMContentLoaded",(function(){document.forms.search&&document.forms.search.query.addEventListener("blur",(function(){this.value&&e("event","search",{search_term:this.value})}));document$.subscribe((function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",(function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)})),t.hidden=!1})),location$.subscribe((function(t){e("config","G-CVKQLNG7QD",{page_path:t.pathname})}))}));var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-CVKQLNG7QD",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
+<script id="__analytics">function __md_analytics(){function e(){dataLayer.push(arguments)}window.dataLayer=window.dataLayer||[],e("js",new Date),e("config","G-CVKQLNG7QD"),document.addEventListener("DOMContentLoaded",function(){document.forms.search&&document.forms.search.query.addEventListener("blur",function(){this.value&&e("event","search",{search_term:this.value})});document$.subscribe(function(){var t=document.forms.feedback;if(void 0!==t)for(var a of t.querySelectorAll("[type=submit]"))a.addEventListener("click",function(a){a.preventDefault();var n=document.location.pathname,d=this.getAttribute("data-md-value");e("event","feedback",{page:n,data:d}),t.firstElementChild.disabled=!0;var r=t.querySelector(".md-feedback__note [data-md-value='"+d+"']");r&&(r.hidden=!1)}),t.hidden=!1}),location$.subscribe(function(t){e("config","G-CVKQLNG7QD",{page_path:t.pathname})})});var t=document.createElement("script");t.async=!0,t.src="https://www.googletagmanager.com/gtag/js?id=G-CVKQLNG7QD",document.getElementById("__analytics").insertAdjacentElement("afterEnd",t)}</script>
   
     <script>"undefined"!=typeof __md_analytics&&__md_analytics()</script>
   
@@ -591,6 +591,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Confidence bounds methods">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#accessing-the-bootstrap-monte-carlo-draws" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Accessing the bootstrap / Monte Carlo draws
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
         
@@ -1627,6 +1644,50 @@ The following table provides possible configurations. Bias-corrections for mrr()
 <li>mle() and mrr() support only specific confidence bounds methods. For instance, you can't use Beta-Binomial Bounds with mle(). This will also raise an error. Use the table above to check, whether a combination of parameter estimation and confidence bounds method is supported.</li>
 <li>'2s': two-sided confidence bounds, '1su': upper confidence bounds, '1sl': lower confidence bounds. If Beta-Binomial Bounds are used, the lower bound represents the lower percentile bound at a specific time ((pctl) is added in the plot legend). If Fisher Bounds are used, the lower bound represents the lower time bound at a specific percentile.</li>
 </ul>
+<h4 id="accessing-the-bootstrap-monte-carlo-draws">Accessing the bootstrap / Monte Carlo draws</h4>
+<p>After a bootstrap or Monte Carlo bounds method has run, the underlying draws are available as attributes (otherwise they are <code>None</code>):</p>
+<table>
+<thead>
+<tr>
+<th>attribute</th>
+<th>set by</th>
+<th>content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>beta_bs</code>, <code>eta_bs</code></td>
+<td><code>bounds='pbb'</code>, <code>bounds='npbb'</code></td>
+<td>per-resample Weibull fits, 1-D arrays of length <code>bs_size</code></td>
+</tr>
+<tr>
+<td><code>beta_mcp</code>, <code>eta_mcp</code></td>
+<td><code>bounds='mcpb'</code></td>
+<td>pivotal fits to standard Weibull samples (beta = eta = 1), <strong>not</strong> draws of the fitted beta/eta</td>
+</tr>
+<tr>
+<td><code>theta_lower</code>, <code>theta_upper</code></td>
+<td><code>dist='exponential'</code>, <code>bounds='chi2'</code></td>
+<td>exact chi-square bounds on theta; for '1su'/'1sl' only the relevant side is set</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-python">import numpy as np
+from predictr import Analysis
+
+failures = [3, 3, 3, 3, 3, 3, 4, 4, 9]
+suspensions = [5, 6, 6, 6, 7, 7]
+x = Analysis(df=failures, ds=suspensions, bounds='pbb', bs_size=5000, cl=0.9)
+x.mle()
+
+# Pivot-based 90 % two-sided bounds on beta and eta: the spread of the
+# draws around their own fit is transferred to the observed fit
+q_b = np.quantile(x.beta_bs / x.beta, [0.05, 0.95])
+beta_bounds = (x.beta / q_b[1], x.beta / q_b[0])
+q_e = np.quantile(x.beta_bs * np.log(x.eta_bs / x.eta), [0.05, 0.95])
+eta_bounds = (x.eta * np.exp(-q_e[1] / x.beta), x.eta * np.exp(-q_e[0] / x.beta))
+</code></pre>
+<p>Using the plain percentiles of <code>beta_bs</code> instead (<code>np.quantile(x.beta_bs, [0.05, 0.95])</code>) inherits the small-sample bias of the estimator and covers noticeably less than the nominal level for small samples.</p>
 <h3 id="distributions">Distributions</h3>
 <p>Since version 0.1.34, dist='normal', dist='lognormal' and dist='exponential' are supported alongside the default dist='weibull'. bcm is not supported for these three (bias-correction stays Weibull-only). Confidence bounds are more limited too:</p>
 <table>
